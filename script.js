@@ -10,6 +10,8 @@ const dropsValue = document.getElementById("dropsValue");
 const jerryValue = document.getElementById("jerryValue");
 const livesValue = document.getElementById("livesValue");
 const messageValue = document.getElementById("messageValue");
+const difficultyValue = document.getElementById("difficultyValue");
+const milestoneToast = document.getElementById("milestoneToast");
 
 const campaignStatus = document.getElementById("campaignStatus");
 const campaignNext = document.getElementById("campaignNext");
@@ -37,6 +39,226 @@ const levelIntroText = document.getElementById("levelIntroText");
 
 const leftTouch = document.getElementById("leftTouch");
 const rightTouch = document.getElementById("rightTouch");
+
+const easyButton = document.getElementById("easyButton");
+const normalButton = document.getElementById("normalButton");
+const hardButton = document.getElementById("hardButton");
+const muteButton = document.getElementById("muteButton");
+
+// Centralized sound definitions for easy tuning/swapping later.
+const sounds = {
+  collect: {
+    tones: [800],
+    wave: "sine",
+    duration: 0.1,
+    volume: 0.2,
+    step: 0.04,
+    cooldownMs: 65
+  },
+  jerry: {
+    tones: [650, 740],
+    wave: "triangle",
+    duration: 0.1,
+    volume: 0.2,
+    step: 0.045,
+    cooldownMs: 80
+  },
+  miss: {
+    tones: [620, 510, 400],
+    wave: "sawtooth",
+    duration: 0.08,
+    volume: 0.16,
+    step: 0.038,
+    cooldownMs: 180
+  },
+  hit: {
+    tones: [460, 340],
+    wave: "square",
+    duration: 0.09,
+    volume: 0.18,
+    step: 0.04,
+    cooldownMs: 160
+  },
+  win: {
+    tones: [610, 740, 860, 980],
+    wave: "triangle",
+    duration: 0.11,
+    volume: 0.22,
+    step: 0.05,
+    cooldownMs: 300
+  },
+  campaignWin: {
+    tones: [540, 660, 800, 1000],
+    wave: "triangle",
+    duration: 0.18,
+    volume: 0.24,
+    step: 0.075,
+    cooldownMs: 500
+  }
+};
+
+// === Score Milestones ===
+// `scope` controls duplicate protection: "run" fires once per campaign run, "level" once per level.
+const SCORE_MILESTONES = [
+  {
+    id: "score-50",
+    score: 50,
+    scope: "run",
+    message: "Great start - more families are getting closer to clean water."
+  },
+  {
+    id: "score-100",
+    score: 100,
+    scope: "run",
+    message: "Momentum is building."
+  },
+  {
+    id: "score-200",
+    score: 200,
+    scope: "run",
+    message: "You're making a real impact."
+  },
+  {
+    id: "score-350",
+    score: 350,
+    scope: "run",
+    message: "Amazing run - keep going."
+  }
+];
+
+// === Sound Manager ===
+const SoundManager = {
+  audioContext: null,
+  isMuted: false,
+  isInitialized: false,
+  lastPlayedBySound: {},
+
+  // Initialize audio context on first user interaction
+  init() {
+    if (this.isInitialized) {
+      if (this.audioContext && this.audioContext.state === "suspended") {
+        this.audioContext.resume().catch(() => {
+          // Ignore resume failures; next user interaction can retry.
+        });
+      }
+      return;
+    }
+
+    try {
+      this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      this.isInitialized = true;
+    } catch (e) {
+      // Audio is optional; gameplay should continue silently if unavailable.
+    }
+  },
+
+  // Play a beep tone with Web Audio API
+  playTone(frequency = 800, startTime = 0, duration = 0.1, volume = 0.3, type = "sine") {
+    if (!this.isInitialized || this.isMuted || !this.audioContext) return;
+
+    try {
+      const startAt = Math.max(this.audioContext.currentTime, startTime);
+      const osc = this.audioContext.createOscillator();
+      const gain = this.audioContext.createGain();
+
+      osc.connect(gain);
+      gain.connect(this.audioContext.destination);
+
+      osc.type = type;
+      osc.frequency.value = frequency;
+      gain.gain.setValueAtTime(volume, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.01, startAt + duration);
+
+      osc.start(startAt);
+      osc.stop(startAt + duration);
+    } catch (e) {
+      // Ignore individual playback failures to avoid UI noise.
+    }
+  },
+
+  playSound(name) {
+    if (!this.isInitialized || this.isMuted || !this.audioContext) return;
+
+    const definition = sounds[name];
+    if (!definition || !Array.isArray(definition.tones) || definition.tones.length === 0) {
+      return;
+    }
+
+    const nowMs = performance.now();
+    const lastPlayed = this.lastPlayedBySound[name] || 0;
+    if (nowMs - lastPlayed < definition.cooldownMs) {
+      return;
+    }
+    this.lastPlayedBySound[name] = nowMs;
+
+    if (this.audioContext.state === "suspended") {
+      this.audioContext.resume().catch(() => {
+        // Resume can be blocked until user interaction; fail silently.
+      });
+    }
+
+    const baseTime = this.audioContext.currentTime;
+    definition.tones.forEach((frequency, index) => {
+      const toneStart = baseTime + definition.step * index;
+      this.playTone(frequency, toneStart, definition.duration, definition.volume, definition.wave);
+    });
+  },
+
+  syncMuteButton() {
+    if (!muteButton) {
+      return;
+    }
+
+    const icon = muteButton.querySelector(".mute-icon");
+    if (icon) {
+      icon.textContent = this.isMuted ? "🔇" : "🔊";
+    }
+
+    muteButton.classList.toggle("is-muted", this.isMuted);
+    muteButton.setAttribute("aria-pressed", String(this.isMuted));
+    muteButton.setAttribute("title", this.isMuted ? "Sound muted" : "Sound on");
+  },
+
+  toggleMute() {
+    this.isMuted = !this.isMuted;
+    this.syncMuteButton();
+    return this.isMuted;
+  }
+};
+
+// === Difficulty Settings ===
+const DIFFICULTY_SETTINGS = {
+  easy: {
+    name: "Easy",
+    baseMultiplier: 0.85,
+    initialLives: 4,
+    speedGrowthFactor: 0.65,
+    obstacleSpawnMultiplier: 1.35,
+    pickupSpawnMultiplier: 1.1,
+    missionTargetMultiplier: 0.9,
+    efficiencyPenaltyMultiplier: 0.6
+  },
+  normal: {
+    name: "Normal",
+    baseMultiplier: 1.0,
+    initialLives: 3,
+    speedGrowthFactor: 1.0,
+    obstacleSpawnMultiplier: 1.0,
+    pickupSpawnMultiplier: 1.0,
+    missionTargetMultiplier: 1.0,
+    efficiencyPenaltyMultiplier: 1.0
+  },
+  hard: {
+    name: "Hard",
+    baseMultiplier: 1.2,
+    initialLives: 2,
+    speedGrowthFactor: 1.35,
+    obstacleSpawnMultiplier: 0.65,
+    pickupSpawnMultiplier: 0.8,
+    missionTargetMultiplier: 1.15,
+    efficiencyPenaltyMultiplier: 1.4
+  }
+};
 
 // === Campaign Data ===
 // Expand this list to add more campaign stops later.
@@ -203,6 +425,10 @@ const LANE_COUNT = 3;
 const HORIZON_Y = 120;
 const TRACK_END_Y = canvas.height - 40;
 
+function getDifficultySettings() {
+  return DIFFICULTY_SETTINGS[gameState.selectedDifficulty] || DIFFICULTY_SETTINGS.normal;
+}
+
 const routeStopElements = [];
 
 // === Mutable Game State ===
@@ -238,8 +464,13 @@ const gameState = {
   celebrationActive: false,
   celebrationElapsed: 0,
   introTimer: 0,
-  campaignFinished: false
+  campaignFinished: false,
+  selectedDifficulty: "normal",
+  triggeredRunMilestones: new Set(),
+  triggeredLevelMilestones: new Set()
 };
+
+let milestoneToastTimer = 0;
 
 // Keep track of held touch buttons for smooth lane movement.
 const touchHoldTimers = {
@@ -261,6 +492,65 @@ function getMapActiveIndex() {
 
 function setMessage(text) {
   messageValue.textContent = text;
+}
+
+function clearMilestoneToast() {
+  if (!milestoneToast) {
+    return;
+  }
+
+  if (milestoneToastTimer) {
+    window.clearTimeout(milestoneToastTimer);
+    milestoneToastTimer = 0;
+  }
+
+  milestoneToast.classList.remove("visible");
+  milestoneToast.textContent = "";
+}
+
+function showMilestoneToast(message) {
+  if (!milestoneToast) {
+    return;
+  }
+
+  if (milestoneToastTimer) {
+    window.clearTimeout(milestoneToastTimer);
+  }
+
+  milestoneToast.textContent = message;
+  milestoneToast.classList.remove("visible");
+  void milestoneToast.offsetWidth;
+  milestoneToast.classList.add("visible");
+
+  milestoneToastTimer = window.setTimeout(() => {
+    milestoneToast.classList.remove("visible");
+    milestoneToastTimer = 0;
+  }, 2100);
+}
+
+function checkScoreMilestones(previousScore, currentScore) {
+  if (currentScore <= previousScore) {
+    return;
+  }
+
+  for (const milestone of SCORE_MILESTONES) {
+    if (previousScore >= milestone.score || currentScore < milestone.score) {
+      continue;
+    }
+
+    const triggeredSet = milestone.scope === "level"
+      ? gameState.triggeredLevelMilestones
+      : gameState.triggeredRunMilestones;
+
+    if (triggeredSet.has(milestone.id)) {
+      continue;
+    }
+
+    triggeredSet.add(milestone.id);
+    showMilestoneToast(milestone.message);
+    setMessage(milestone.message);
+    break;
+  }
 }
 
 function popHudValue(element) {
@@ -362,28 +652,36 @@ function updateCelebration(dt) {
   }
 }
 
+function getAdjustedMissionTarget(baseTarget) {
+  const difficulty = getDifficultySettings();
+  return Math.ceil(baseTarget * difficulty.missionTargetMultiplier);
+}
+
 function getMissionSnapshot(level = getCurrentLevel()) {
   const mission = level.mission;
 
   if (mission.type === "drops") {
     const current = gameState.levelDropsCollected;
+    const target = getAdjustedMissionTarget(mission.target);
     return {
       label: mission.label,
-      progressText: `${current}/${mission.target}`,
-      done: current >= mission.target
+      progressText: `${current}/${target}`,
+      done: current >= target
     };
   }
 
   if (mission.type === "jerry") {
     const current = gameState.levelJerriesCollected;
+    const target = getAdjustedMissionTarget(mission.target);
     return {
       label: mission.label,
-      progressText: `${current}/${mission.target}`,
-      done: current >= mission.target
+      progressText: `${current}/${target}`,
+      done: current >= target
     };
   }
 
-  const target = mission.target || level.targetDistance;
+  const baseTarget = mission.target || level.targetDistance;
+  const target = getAdjustedMissionTarget(baseTarget);
   const current = Math.floor(gameState.distance);
 
   return {
@@ -499,12 +797,14 @@ function hideOverlays() {
 }
 
 function resetWorldForLevel(level) {
+  const difficulty = getDifficultySettings();
+  
   gameState.running = false;
   gameState.playerLane = 1;
   gameState.speed = level.baseSpeed;
   gameState.speedCap = level.speedCap;
   gameState.distance = 0;
-  gameState.lives = 3;
+  gameState.lives = difficulty.initialLives;
   gameState.efficiency = 100;
   gameState.obstacles = [];
   gameState.pickups = [];
@@ -531,7 +831,11 @@ function loadLevel(index, options = {}) {
   if (resetScore) {
     gameState.score = 0;
     gameState.totalDistance = 0;
+    gameState.triggeredRunMilestones.clear();
   }
+
+  gameState.triggeredLevelMilestones.clear();
+  clearMilestoneToast();
 
   const level = getCurrentLevel();
   resetWorldForLevel(level);
@@ -571,10 +875,14 @@ function resetCampaign() {
 }
 
 function startCampaign() {
+  // Initialize sound manager on first game interaction
+  SoundManager.init();
+
   gameState.completedStops = 0;
   gameState.unlockedStops = 1;
   gameState.pendingLevelIndex = null;
   gameState.campaignFinished = false;
+  gameState.triggeredRunMilestones.clear();
 
   loadLevel(0, { resetScore: true, showIntro: true });
   startLoadedLevel();
@@ -620,6 +928,8 @@ function completeCampaign() {
   gameState.pendingLevelIndex = null;
   gameState.completedStops = CAMPAIGN_LEVELS.length;
   gameState.unlockedStops = CAMPAIGN_LEVELS.length;
+
+  SoundManager.playSound("campaignWin");
   stopAllTouchHolds();
 
   updateCampaignRoute();
@@ -638,6 +948,8 @@ function completeCampaign() {
 function completeLevel() {
   gameState.running = false;
   gameState.completedStops = Math.max(gameState.completedStops, gameState.campaignIndex + 1);
+
+  SoundManager.playSound("win");
   stopAllTouchHolds();
 
   if (gameState.completedStops >= CAMPAIGN_LEVELS.length) {
@@ -692,12 +1004,14 @@ function updateHud() {
   const level = getCurrentLevel();
   const nextScore = Math.floor(gameState.score);
   const previousScore = Number(scoreValue.textContent || "0");
+  const difficulty = getDifficultySettings();
 
   updateValueText(locationValue, level.location, false);
   updateValueText(scoreValue, String(nextScore), nextScore - previousScore >= 5);
   updateValueText(dropsValue, String(gameState.levelDropsCollected), true);
   updateValueText(jerryValue, String(gameState.levelJerriesCollected), true);
   updateValueText(livesValue, String(gameState.lives), true);
+  updateValueText(difficultyValue, difficulty.name, false);
 
   updateMissionLabel();
 
@@ -822,18 +1136,22 @@ function createObstacle(type, lane) {
 }
 
 function nextObstacleSpawnDelay() {
+  const difficulty = getDifficultySettings();
   const levelPressure = gameState.campaignIndex * 0.08;
   const speedPressure = Math.max(0, gameState.speed - 0.62) * 0.35;
   const min = Math.max(0.34, 0.72 - levelPressure - speedPressure);
   const max = Math.max(min + 0.18, 1.02 - levelPressure - speedPressure);
-  return min + Math.random() * (max - min);
+  const baseDelay = min + Math.random() * (max - min);
+  return baseDelay / difficulty.obstacleSpawnMultiplier;
 }
 
 function nextPickupSpawnDelay() {
+  const difficulty = getDifficultySettings();
   const levelBoost = gameState.campaignIndex * 0.03;
   const min = Math.max(0.56, 0.88 - levelBoost);
   const max = Math.max(min + 0.35, 1.42 - levelBoost);
-  return min + Math.random() * (max - min);
+  const baseDelay = min + Math.random() * (max - min);
+  return baseDelay / difficulty.pickupSpawnMultiplier;
 }
 
 function maybeSpawnObstacle(dt) {
@@ -874,6 +1192,7 @@ function maybeSpawnPickup(dt) {
 }
 
 function applyMissedCollectiblePenalty() {
+  const difficulty = getDifficultySettings();
   let efficiencyLoss = 0;
 
   for (const pickup of gameState.pickups) {
@@ -886,7 +1205,9 @@ function applyMissedCollectiblePenalty() {
     return;
   }
 
-  gameState.efficiency = Math.max(45, gameState.efficiency - efficiencyLoss);
+  const adjustedLoss = Math.ceil(efficiencyLoss * difficulty.efficiencyPenaltyMultiplier);
+  gameState.efficiency = Math.max(45, gameState.efficiency - adjustedLoss);
+  SoundManager.playSound("miss");
 
   if (gameState.efficiencyAlertTimer <= 0) {
     setMessage("A few resources were missed. Efficiency dropped slightly.");
@@ -908,6 +1229,7 @@ function laneX(lane, depth) {
 }
 
 function handleCollisions() {
+  const difficulty = getDifficultySettings();
   const hitDepthStart = 0.9;
   const hitDepthEnd = 1.05;
 
@@ -920,14 +1242,16 @@ function handleCollisions() {
       obstacle.depth = 2;
       gameState.shakeTimer = 0.22;
       gameState.flashAlpha = 0.5;
-
+        SoundManager.playSound("hit");
       if (obstacle.type === "mud") {
         gameState.pauseTimer = Math.max(gameState.pauseTimer, 0.55);
-        gameState.efficiency = Math.max(45, gameState.efficiency - 3);
+        const mudPenalty = Math.ceil(3 * difficulty.efficiencyPenaltyMultiplier);
+        gameState.efficiency = Math.max(45, gameState.efficiency - mudPenalty);
         setMessage("Mud patch hit. Quick slowdown, then back to pace.");
       } else {
         gameState.lives -= 1;
-        gameState.efficiency = Math.max(45, gameState.efficiency - 5);
+        const impactPenalty = Math.ceil(5 * difficulty.efficiencyPenaltyMultiplier);
+        gameState.efficiency = Math.max(45, gameState.efficiency - impactPenalty);
 
         if (gameState.lives <= 0) {
           failLevel();
@@ -957,10 +1281,12 @@ function handleCollisions() {
       if (pickup.type === "jerry") {
         gameState.levelJerriesCollected += 1;
         gameState.score += 20;
+        SoundManager.playSound("jerry");
         setMessage("Water delivered. Hope restored with this jerry can.");
       } else {
         gameState.levelDropsCollected += 1;
         gameState.score += 10;
+        SoundManager.playSound("collect");
         setMessage("Water delivered. Keep moving toward the next village.");
       }
     }
@@ -1000,6 +1326,7 @@ function updateWorld(dt) {
   }
 
   const worldSpeed = gameState.speed;
+  const scoreBeforeUpdate = gameState.score;
 
   const travel = worldSpeed * dt * 170;
   gameState.distance += travel;
@@ -1008,9 +1335,11 @@ function updateWorld(dt) {
   // Survival score: points rise as long as the player stays in the run.
   gameState.score += dt * 6 * (gameState.efficiency / 100);
 
+  const difficulty = getDifficultySettings();
+  const speedGrowth = (0.012 + gameState.campaignIndex * 0.0015) * difficulty.speedGrowthFactor;
   gameState.speed = Math.min(
     level.speedCap,
-    gameState.speed + dt * (0.012 + gameState.campaignIndex * 0.0015)
+    gameState.speed + dt * speedGrowth
   );
   gameState.lanePulse += dt * (3.2 + worldSpeed);
 
@@ -1028,6 +1357,7 @@ function updateWorld(dt) {
   applyMissedCollectiblePenalty();
 
   const runEnded = handleCollisions();
+  checkScoreMilestones(scoreBeforeUpdate, gameState.score);
 
   gameState.obstacles = gameState.obstacles.filter((obstacle) => obstacle.depth <= 1.15);
   gameState.pickups = gameState.pickups.filter((pickup) => pickup.depth <= 1.15);
@@ -1389,6 +1719,22 @@ function gameLoop(timestamp) {
 }
 
 // === Bootstrapping ===
+function setDifficulty(difficulty) {
+  if (!DIFFICULTY_SETTINGS[difficulty]) {
+    return;
+  }
+
+  gameState.selectedDifficulty = difficulty;
+
+  // Update button UI to show selected difficulty
+  easyButton.classList.toggle("selected", difficulty === "easy");
+  normalButton.classList.toggle("selected", difficulty === "normal");
+  hardButton.classList.toggle("selected", difficulty === "hard");
+
+  // Keep HUD and mission target text in sync when difficulty changes mid-session.
+  updateHud();
+}
+
 function setupInputs() {
   document.addEventListener("keydown", (event) => {
     const lowerKey = event.key.toLowerCase();
@@ -1429,12 +1775,28 @@ function setupInputs() {
   bindActionButton(resetButton, resetCampaign);
   bindActionButton(continueButton, continueToNextLevel);
   bindActionButton(restartButton, handleRestartButton);
+
+  // Mute button handler - also initializes sound context on first interaction
+  if (muteButton) {
+    muteButton.addEventListener("click", () => {
+      SoundManager.init();
+      SoundManager.toggleMute();
+    });
+  }
+
+  // Difficulty button handlers
+  easyButton.addEventListener("click", () => setDifficulty("easy"));
+  normalButton.addEventListener("click", () => setDifficulty("normal"));
+  hardButton.addEventListener("click", () => setDifficulty("hard"));
 }
 
 function setupInitialScreen() {
   buildCampaignRoute();
   loadLevel(0, { resetScore: true, showIntro: false });
   gameState.running = false;
+
+  setDifficulty("normal");
+  SoundManager.syncMuteButton();
 
   startOverlay.classList.add("visible");
   levelCompleteOverlay.classList.remove("visible");

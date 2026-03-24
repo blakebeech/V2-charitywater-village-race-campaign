@@ -14,51 +14,60 @@
         <p class="subtitle">A hopeful journey to deliver clean water, village by village.</p>
       </div>
       <div class="top-actions">
-        <button id="startButton" class="button button-primary primary-button">Start Campaign</button>
-        <button id="resetButton" class="button button-secondary secondary-button">Reset Campaign</button>
+        <button id="muteButton" class="button icon-button mute-button" aria-label="Toggle sound" title="Toggle sound ON/OFF">
+          <span class="mute-icon">🔊</span>
+        </button>
       </div>
     </header>
 
     <main class="game-panel">
-      <section class="top-hud card" aria-label="Top game HUD">
-        <div class="hud-score-block">
-          <p class="hud-label">Score</p>
-          <p id="scoreValue" class="hud-value">0</p>
-        </div>
-
-        <div class="hud-location-block">
-          <p class="hud-label">Current Location</p>
-          <p id="locationValue" class="hud-value">Village in Kenya</p>
-          <p class="hud-meta">Mission: <span id="missionValue">Collect 20 water drops (0/20)</span></p>
-        </div>
-
-        <div class="hud-resources-block" aria-label="Water and health stats">
-          <div class="resource-chip">
-            <span class="hud-icon icon-drop" aria-hidden="true"></span>
-            <span class="resource-label">Drops</span>
-            <span id="dropsValue" class="resource-value">0</span>
+      <section class="campaign-card card" aria-label="Campaign dashboard">
+        <div class="campaign-main">
+          <div class="campaign-top top-hud" aria-label="Current village status">
+            <p class="hud-label">Current Location</p>
+            <p id="locationValue" class="hud-value">Village in Kenya</p>
+            <p class="hud-meta">Mission: <span id="missionValue">Collect 20 water drops (0/20)</span></p>
+            <p id="scoreValue" class="score-hidden" aria-hidden="true">0</p>
           </div>
-          <div class="resource-chip">
-            <span class="hud-icon icon-jerry" aria-hidden="true"></span>
-            <span class="resource-label">Jerry</span>
-            <span id="jerryValue" class="resource-value">0</span>
-          </div>
-          <div class="resource-chip">
-            <span class="hud-icon icon-lives" aria-hidden="true"></span>
-            <span class="resource-label">Lives</span>
-            <span id="livesValue" class="resource-value">3</span>
+
+          <div class="campaign-bottom campaign-map" aria-label="Campaign route map">
+            <ol id="campaignRoute" class="route-list"></ol>
+            <p id="campaignNext" class="campaign-next">Completed villages: 0 | Next destination: Village in Kenya</p>
+            <p id="campaignGoal" class="campaign-goal">Goal: complete all locations and deliver enough water to the final village.</p>
           </div>
         </div>
-      </section>
 
-      <section class="campaign-map card" aria-label="Campaign route map">
-        <div class="campaign-head">
-          <p class="campaign-title">Journey Path</p>
-          <p id="campaignStatus" class="campaign-status">Stop 1 of 5</p>
-        </div>
-        <ol id="campaignRoute" class="route-list"></ol>
-        <p id="campaignNext" class="campaign-next">Completed villages: 0 | Next destination: Village in Kenya</p>
-        <p id="campaignGoal" class="campaign-goal">Goal: complete all locations and deliver enough water to the final village.</p>
+        <aside class="campaign-side" aria-label="Campaign controls and stats">
+          <div class="campaign-side-actions">
+            <button id="startButton" class="button button-primary primary-button">Start Campaign</button>
+            <button id="resetButton" class="button button-secondary secondary-button">Reset Campaign</button>
+          </div>
+
+          <p id="campaignStatus" class="campaign-status">Stop 1 of 5: Village in Kenya</p>
+
+          <div class="campaign-vitals" aria-label="Water and health stats">
+            <div class="resource-chip vitals-chip">
+              <span class="hud-icon icon-drop" aria-hidden="true"></span>
+              <span class="resource-label">Drops</span>
+              <span id="dropsValue" class="resource-value">0</span>
+            </div>
+            <div class="resource-chip vitals-chip">
+              <span class="hud-icon icon-jerry" aria-hidden="true"></span>
+              <span class="resource-label">Jerry</span>
+              <span id="jerryValue" class="resource-value">0</span>
+            </div>
+            <div class="resource-chip vitals-chip">
+              <span class="hud-icon icon-lives" aria-hidden="true"></span>
+              <span class="resource-label">Lives</span>
+              <span id="livesValue" class="resource-value">3</span>
+            </div>
+          </div>
+
+          <div class="resource-chip difficulty-badge">
+            <span class="difficulty-badge-label">Difficulty:</span>
+            <span id="difficultyValue" class="difficulty-value">Normal</span>
+          </div>
+        </aside>
       </section>
 
       <section class="canvas-wrap card">
@@ -73,6 +82,24 @@
           <h2>Journey for clean water</h2>
           <p>Follow the route map and bring water and hope to each stop.</p>
           <p>Use Left/Right arrows or A/D. On mobile, use the bottom touch controls.</p>
+          
+          <div id="difficultySelector" class="difficulty-selector">
+            <p class="difficulty-label">Select Difficulty</p>
+            <div class="difficulty-buttons">
+              <button id="easyButton" class="difficulty-button easy-button" data-difficulty="easy">
+                <span class="difficulty-name">Easy</span>
+                <span class="difficulty-desc">More forgiving</span>
+              </button>
+              <button id="normalButton" class="difficulty-button normal-button selected" data-difficulty="normal">
+                <span class="difficulty-name">Normal</span>
+                <span class="difficulty-desc">Balanced challenge</span>
+              </button>
+              <button id="hardButton" class="difficulty-button hard-button" data-difficulty="hard">
+                <span class="difficulty-name">Hard</span>
+                <span class="difficulty-desc">Intense challenge</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         <div id="levelCompleteOverlay" class="overlay level-complete">
@@ -90,6 +117,8 @@
         <div class="message-strip" aria-live="polite">
           <p id="messageValue">Press Start Campaign to begin.</p>
         </div>
+
+        <div id="milestoneToast" class="milestone-toast" aria-live="polite" aria-atomic="true"></div>
       </section>
 
       <p class="control-hint" aria-live="polite">Desktop controls: Left/Right arrows or A/D keys.</p>
@@ -100,6 +129,28 @@
       </section>
     </main>
   </div>
+
+  <footer class="site-footer">
+    <div class="footer-container">
+      <div class="footer-content">
+        <p class="footer-mission">Learn more about charity: water and support clean water projects around the world.</p>
+        <div class="footer-links">
+          <a href="https://www.charitywater.org/" target="_blank" rel="noopener noreferrer" class="footer-link footer-link-primary">
+            Visit charity: water
+          </a>
+          <a href="https://www.charitywater.org/donate" target="_blank" rel="noopener noreferrer" class="footer-link footer-link-donate">
+            Donate Now
+          </a>
+        </div>
+      </div>
+      <div class="footer-divider"></div>
+      <div class="footer-credit">
+        <p class="footer-credit-text">charity: water Dash is a fan-made game celebrating the mission of 
+          <a href="https://www.charitywater.org/" target="_blank" rel="noopener noreferrer" class="footer-credit-link">charity: water</a>
+        </p>
+      </div>
+    </div>
+  </footer>
 
   <script src="script.js"></script>
 </body>
